@@ -1,0 +1,66 @@
+name: H3XCORE firmware and installer
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'firmware/**'
+      - 'docs/**'
+      - 'tools/package_firmware.py'
+      - '.github/workflows/build-firmware.yml'
+  workflow_dispatch:
+    inputs:
+      publish_installer:
+        description: Publish the experimental display-only installer through GitHub Pages
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    permissions:
+      contents: read
+      pages: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install compiler tooling
+        run: python -m pip install platformio==6.1.18 esptool==4.8.1
+      - name: Compile display-only ESP32 firmware
+        run: python -m platformio run --project-dir firmware
+      - name: Package installer and binary
+        run: python tools/package_firmware.py "$GITHUB_SHA"
+      - name: Save downloadable firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: H3XCORE-firmware
+          path: compiled-firmware
+          if-no-files-found: error
+      - name: Configure Pages
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_installer
+        uses: actions/configure-pages@v5
+      - name: Prepare website
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_installer
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_installer && github.ref == 'refs/heads/main'
+    needs: compile
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
